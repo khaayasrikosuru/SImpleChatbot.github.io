@@ -4,42 +4,62 @@
 # Python + Google Gemini + Gradio
 # ============================================
 
-# 1. Install libraries
-!pip install -q gradio google-genai
-
-# 2. Import libraries
+# 1. Import libraries
+import os
 import gradio as gr
 from google import genai
 from google.genai import types
-from getpass import getpass
 
-# 3. Connect Gemini API
-api_key = getpass("Enter your Gemini API Key: ")
+# 2. Connect Gemini API using environment variable
+api_key = os.getenv("GEMINI_API_KEY")
+
+if not api_key:
+    raise ValueError(
+        "GEMINI_API_KEY is missing. Configure it in Render Environment Variables."
+    )
 
 client = genai.Client(api_key=api_key)
 
 print("Gemini API connected successfully!")
 
 
-# 4. Chatbot function
+# 3. Chatbot function
 def chatbot(message, history):
 
     try:
-
-        # Prepare conversation history
         contents = []
 
+        # Prepare conversation history
         for item in history:
 
-            if isinstance(item, dict):
-                role = item.get("role")
-                text = item.get("content")
+            if not isinstance(item, dict):
+                continue
 
-                if role in ["user", "assistant"] and isinstance(text, str):
-                    contents.append({
-                        "role": "user" if role == "user" else "model",
-                        "parts": [{"text": text}]
-                    })
+            role = item.get("role")
+            content = item.get("content", "")
+
+            if role not in ["user", "assistant"]:
+                continue
+
+            # Support text and text-block messages
+            if isinstance(content, str):
+                text = content
+
+            elif isinstance(content, list):
+                text = "\n".join(
+                    part.get("text", "")
+                    for part in content
+                    if isinstance(part, dict)
+                )
+
+            else:
+                continue
+
+            if text.strip():
+                contents.append({
+                    "role": "user" if role == "user" else "model",
+                    "parts": [{"text": text}]
+                })
 
         # Add current user message
         contents.append({
@@ -49,11 +69,8 @@ def chatbot(message, history):
 
         # Generate Gemini response
         response = client.models.generate_content(
-
             model="gemini-3.8-flash",
-
             contents=contents,
-
             config=types.GenerateContentConfig(
                 system_instruction="""
                 You are a friendly and intelligent AI assistant.
@@ -69,13 +86,9 @@ def chatbot(message, history):
                 7. Help students with studies and projects.
                 8. Tell jokes and have friendly conversations.
                 9. Give examples whenever useful.
-                10. Maintain conversation context.
 
                 Always be polite, friendly and helpful.
                 """,
-
-                temperature=0.7,
-
                 max_output_tokens=1024
             )
         )
@@ -83,17 +96,14 @@ def chatbot(message, history):
         return response.text or "Sorry, I couldn't generate a response."
 
     except Exception as e:
+        print("Chatbot error:", e)
+        return f"Sorry, something went wrong: {str(e)}"
 
-        return f"Error: {str(e)}"
 
-
-# 5. Create Gradio chatbot interface
+# 4. Create Gradio chatbot interface
 demo = gr.ChatInterface(
-
     fn=chatbot,
-
-    title="🤖 Hi I am 241FA04913",
-
+    title="🤖 My Gemini AI Assistant",
     description="""
     Welcome to My AI Assistant!
 
@@ -102,7 +112,6 @@ demo = gr.ChatInterface(
 
     Powered by Google Gemini API.
     """,
-
     examples=[
         "Hi, how are you?",
         "What is Artificial Intelligence?",
@@ -116,10 +125,14 @@ demo = gr.ChatInterface(
 )
 
 
-# 6. Launch chatbot
-print("Starting your Gemini AI chatbot...")
+# 5. Launch application on Render
+if __name__ == "__main__":
 
-demo.launch(
-    share=True,
-    debug=True
-)
+    port = int(os.environ.get("PORT", 10000))
+
+    print("Starting Gemini AI Chatbot...")
+
+    demo.launch(
+        server_name="0.0.0.0",
+        server_port=port
+    )
