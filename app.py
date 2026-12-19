@@ -1,36 +1,36 @@
 
 # ============================================
-# SIMPLE AI CHATBOT USING GEMINI API
-# Python + Google Gemini + Gradio
+# FAST GEMINI AI CHATBOT
+# Python + Gemini API + Gradio
 # ============================================
 
-# 1. Import libraries
 import os
+import time
 import gradio as gr
 from google import genai
 from google.genai import types
 
-# 2. Connect Gemini API using environment variable
+# 1. Connect Gemini API
 api_key = os.getenv("GEMINI_API_KEY")
 
 if not api_key:
-    raise ValueError(
-        "GEMINI_API_KEY is missing. Configure it in Render Environment Variables."
-    )
+    raise ValueError("GEMINI_API_KEY is missing!")
 
 client = genai.Client(api_key=api_key)
 
 print("Gemini API connected successfully!")
 
 
-# 3. Chatbot function
+# 2. Chatbot function with streaming
 def chatbot(message, history):
+
+    start_time = time.perf_counter()
 
     try:
         contents = []
 
-        # Prepare conversation history
-        for item in history:
+        # Keep only the latest 6 messages
+        for item in history[-6:]:
 
             if not isinstance(item, dict):
                 continue
@@ -41,7 +41,6 @@ def chatbot(message, history):
             if role not in ["user", "assistant"]:
                 continue
 
-            # Support text and text-block messages
             if isinstance(content, str):
                 text = content
 
@@ -50,6 +49,7 @@ def chatbot(message, history):
                     part.get("text", "")
                     for part in content
                     if isinstance(part, dict)
+                    and isinstance(part.get("text"), str)
                 )
 
             else:
@@ -61,49 +61,92 @@ def chatbot(message, history):
                     "parts": [{"text": text}]
                 })
 
-        # Add current user message
+        # Add current question
         contents.append({
             "role": "user",
             "parts": [{"text": message}]
         })
 
-        # Generate Gemini response
-        response = client.models.generate_content(
-            model="gemini-3.8-flash",
+        # Generate streaming response
+        stream = client.models.generate_content_stream(
+
+            model="gemini-3.5-flash-lite",
+
             contents=contents,
+
             config=types.GenerateContentConfig(
+
                 system_instruction="""
                 You are a friendly and intelligent AI assistant.
 
-                Your responsibilities:
+                Answer all types of general questions.
 
-                1. Respond naturally to greetings.
-                2. Answer general knowledge questions.
-                3. Explain Artificial Intelligence and Machine Learning.
-                4. Help with Python and programming.
-                5. Explain difficult topics in simple language.
-                6. Answer mathematics questions.
-                7. Help students with studies and projects.
-                8. Tell jokes and have friendly conversations.
-                9. Give examples whenever useful.
+                Respond naturally to greetings.
 
-                Always be polite, friendly and helpful.
+                Explain AI, ML, Python and programming.
+
+                Help students with studies and projects.
+
+                Explain concepts using simple language.
+
+                Give examples whenever useful.
+
+                Keep answers clear and helpful.
                 """,
-                max_output_tokens=1024
+
+                thinking_config=types.ThinkingConfig(
+                    thinking_level=types.ThinkingLevel.MINIMAL
+                ),
+
+                max_output_tokens=512
             )
         )
 
-        return response.text or "Sorry, I couldn't generate a response."
+        answer = ""
+        first_chunk_time = None
+
+        for chunk in stream:
+
+            if chunk.text:
+
+                if first_chunk_time is None:
+                    first_chunk_time = time.perf_counter()
+
+                    print(
+                        "Time to first response:",
+                        round(first_chunk_time - start_time, 2),
+                        "seconds"
+                    )
+
+                answer += chunk.text
+
+                # Display response immediately
+                yield answer
+
+        total_time = time.perf_counter() - start_time
+
+        print(
+            "Total response time:",
+            round(total_time, 2),
+            "seconds"
+        )
+
+        if not answer:
+            yield "Sorry, I couldn't generate a response."
 
     except Exception as e:
-        print("Chatbot error:", e)
-        return f"Sorry, something went wrong: {str(e)}"
+
+        print("Chatbot error:", str(e))
+        yield f"Error: {str(e)}"
 
 
-# 4. Create Gradio chatbot interface
+# 3. Create chatbot interface
 demo = gr.ChatInterface(
+
     fn=chatbot,
+
     title="🤖 My Gemini AI Assistant",
+
     description="""
     Welcome to My AI Assistant!
 
@@ -112,25 +155,22 @@ demo = gr.ChatInterface(
 
     Powered by Google Gemini API.
     """,
+
     examples=[
         "Hi, how are you?",
-        "What is Artificial Intelligence?",
-        "Explain Machine Learning with an example.",
-        "What is Python programming?",
-        "Give me some project ideas.",
+        "What is Machine Learning?",
+        "Explain Artificial Intelligence.",
+        "What is Python?",
         "Tell me a joke.",
-        "Explain Data Structures and Algorithms.",
-        "What is the difference between AI and ML?"
+        "Give me some project ideas."
     ]
 )
 
 
-# 5. Launch application on Render
+# 4. Launch application
 if __name__ == "__main__":
 
     port = int(os.environ.get("PORT", 10000))
-
-    print("Starting Gemini AI Chatbot...")
 
     demo.launch(
         server_name="0.0.0.0",
